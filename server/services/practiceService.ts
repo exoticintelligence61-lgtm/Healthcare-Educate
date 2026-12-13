@@ -117,6 +117,31 @@ async function getAnsweredCountsBySubcategory(
   return new Map(grouped.map((item) => [item.subcategoryId, item._count._all]));
 }
 
+/**
+ * Questions students can actually practise per subcategory: those in published sets. The
+ * `totalQuestions` stored on the catalog is a planning target, so it is never shown as a count.
+ */
+async function getLiveQuestionCounts(
+  subcategoryIds: string[],
+): Promise<Map<string, number>> {
+  if (subcategoryIds.length === 0) {
+    return new Map<string, number>();
+  }
+
+  const rows = await prisma.$queryRaw<
+    Array<{ subcategoryId: string; total: bigint | number }>
+  >(Prisma.sql`
+    SELECT "subcategoryId", COALESCE(SUM(jsonb_array_length("questions"::jsonb)), 0) AS total
+    FROM "PracticeQuestionSet"
+    WHERE "isPublished" = true
+      AND jsonb_typeof("questions"::jsonb) = 'array'
+      AND "subcategoryId" IN (${Prisma.join(subcategoryIds)})
+    GROUP BY "subcategoryId"
+  `);
+
+  return new Map(rows.map((row) => [row.subcategoryId, Number(row.total)]));
+}
+
 function mapCategoryProgress(
   categories: Array<{
     id: string;
@@ -130,12 +155,13 @@ function mapCategoryProgress(
     }>;
   }>,
   answeredCountMap: Map<string, number>,
+  liveCountMap: Map<string, number>,
 ): PracticeCategoryProgress[] {
   return categories.map((category) => {
     const subcategories = category.subcategories.map((sub) => ({
       id: sub.id,
       name: sub.name,
-      totalQuestions: sub.totalQuestions,
+      totalQuestions: liveCountMap.get(sub.id) ?? 0,
       answeredQuestions: answeredCountMap.get(sub.id) ?? 0,
       comingSoon: sub.comingSoon,
     }));
@@ -144,11 +170,15 @@ function mapCategoryProgress(
       (sum, sub) => sum + sub.answeredQuestions,
       0,
     );
+    const totalQuestions = subcategories.reduce(
+      (sum, sub) => sum + sub.totalQuestions,
+      0,
+    );
 
     return {
       id: category.id,
       name: category.name,
-      totalQuestions: category.totalQuestions,
+      totalQuestions,
       answeredQuestions,
       subcategories,
     };
@@ -371,7 +401,9 @@ export class PracticeService {
       allSubcategoryIds,
     );
 
-    return mapCategoryProgress(categories, answeredCountMap);
+    const liveCountMap = await getLiveQuestionCounts(allSubcategoryIds);
+
+    return mapCategoryProgress(categories, answeredCountMap, liveCountMap);
   }
 
   async getCategoryProgress(
@@ -405,7 +437,9 @@ export class PracticeService {
       subcategoryIds,
     );
 
-    return mapCategoryProgress([category], answeredCountMap)[0];
+    const liveCountMap = await getLiveQuestionCounts(subcategoryIds);
+
+    return mapCategoryProgress([category], answeredCountMap, liveCountMap)[0];
   }
 
   async recordAnswer(userId: number, input: RecordPracticeAnswerInput) {
