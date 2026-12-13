@@ -21,6 +21,7 @@ function invalidateStudentContent(queryClient: ReturnType<typeof useQueryClient>
   queryClient.invalidateQueries({ queryKey: ["/api/practice/session"] });
   queryClient.invalidateQueries({ queryKey: ["/api/practice/attempt"] });
   queryClient.invalidateQueries({ queryKey: ["/api/practice/progress"] });
+  queryClient.invalidateQueries({ queryKey: ["/api/practice/stats"] });
 }
 
 export function useAdminQuestionSets(filter: { categoryId?: string; subcategoryId?: string }) {

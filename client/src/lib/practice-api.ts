@@ -8,6 +8,7 @@ import type {
   UpdatePracticeAttemptInput,
   PracticeCategoryProgressResponse,
   PracticeProgressSummaryResponse,
+  PracticeStudyStatsResponse,
   PracticeQuestionSetListResponse,
   PracticeQuestionSetResponse,
   PracticeSessionResponse,
@@ -94,6 +95,16 @@ export async function getPracticeProgressSummary() {
     {
       method: "GET",
     },
+  );
+}
+
+export async function getPracticeStudyStats() {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const query = timeZone ? `?${new URLSearchParams({ tz: timeZone })}` : "";
+
+  return authenticatedRequest<PracticeStudyStatsResponse>(
+    `/api/practice/stats${query}`,
+    { method: "GET" },
   );
 }
 
