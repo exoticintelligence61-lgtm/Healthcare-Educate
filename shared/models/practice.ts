@@ -14,6 +14,22 @@ export type PracticeCategoryProgress = {
   subcategories: PracticeSubcategoryProgress[];
 };
 
+/** Study habits shown on the dashboard. Accuracy is null until the student has answered something. */
+export type PracticeStudyStats = {
+  streak: { current: number; best: number };
+  /** Estimated from the gaps between answers; gaps over ten minutes count as breaks. */
+  studyMinutes: { total: number; thisMonth: number; lastMonth: number };
+  accuracy: {
+    answered: number;
+    percent: number | null;
+    /** Share correct in the last 30 days and in the 30 before; null when there are too few answers. */
+    last30Percent: number | null;
+    previous30Percent: number | null;
+  };
+};
+
+export type PracticeStudyStatsResponse = PracticeStudyStats;
+
 export type PracticeProgressSummaryResponse = {
   categories: PracticeCategoryProgress[];
 };

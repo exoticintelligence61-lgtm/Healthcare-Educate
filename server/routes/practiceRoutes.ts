@@ -81,6 +81,30 @@ router.get(
 );
 
 router.get(
+  "/stats",
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId;
+
+    if (!userId) {
+      return res.status(401).json({
+        status: "error",
+        message: "Unauthorized",
+      });
+    }
+
+    const timeZone =
+      typeof req.query.tz === "string" ? req.query.tz.slice(0, 64) : undefined;
+    const stats = await practiceService.getStudyStats(userId, timeZone);
+
+    return res.status(200).json({
+      status: "success",
+      data: stats,
+    });
+  }),
+);
+
+router.get(
   "/progress/:categoryId",
   authenticate,
   asyncHandler(async (req: Request, res: Response) => {
