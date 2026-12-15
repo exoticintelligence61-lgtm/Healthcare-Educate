@@ -5,6 +5,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { StudentPreview } from "@/components/admin/editor/StudentPreview";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -25,6 +26,8 @@ type ImportItem = {
   progress?: string;
   message?: string;
   createdId?: number;
+  /** Whether the set went live for students when it was created. */
+  published?: boolean;
 };
 
 let nextKey = 1;
@@ -43,6 +46,8 @@ export default function ImportQuestionSets() {
   const [subcategoryId, setSubcategoryId] = useState("");
   const [items, setItems] = useState<ImportItem[]>([]);
   const [busy, setBusy] = useState(false);
+  // Live straight away by default: checking and publishing dozens of sets one by one is slow.
+  const [publish, setPublish] = useState(true);
   const [previewKey, setPreviewKey] = useState<number | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [previewVariant, setPreviewVariant] = useState<"answer" | "review">("answer");
@@ -94,9 +99,9 @@ export default function ImportQuestionSets() {
           subcategoryId,
           ...withImageUrls(set, uploaded),
           title: item.title.trim(),
-          isPublished: false,
+          isPublished: publish,
         });
-        update(item.key, { status: "done", createdId: questionSet.id });
+        update(item.key, { status: "done", createdId: questionSet.id, published: publish });
       } catch (error) {
         update(item.key, {
           status: "failed",
@@ -117,7 +122,7 @@ export default function ImportQuestionSets() {
           <div>
             <h1 className="text-2xl font-semibold text-foreground">Import from Word</h1>
             <p className="text-sm text-muted-foreground">
-              One Word file makes one question set. New sets start hidden, and existing sets are never changed.
+              One Word file makes one question set. Existing sets are never changed.
             </p>
           </div>
           <Button variant="outline" asChild>
@@ -213,7 +218,7 @@ export default function ImportQuestionSets() {
                   )}
                   {item.status === "done" && (
                     <span className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-primary" /> Created (hidden)
+                      <CheckCircle2 className="h-4 w-4 text-primary" /> Created ({item.published ? "published" : "hidden"})
                       <Button size="sm" variant="outline" asChild>
                         <Link href={`/admin/question-bank/${item.createdId}`}>Open</Link>
                       </Button>
@@ -303,6 +308,15 @@ export default function ImportQuestionSets() {
 
         {items.length > 0 && (
           <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={publish}
+                disabled={busy}
+                onCheckedChange={(value) => setPublish(value === true)}
+                data-testid="import-publish"
+              />
+              Publish to students straight away
+            </label>
             <Button onClick={createAll} disabled={busy || !subcategoryId || importable.length === 0} data-testid="import-create">
               {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Create {importable.length} {importable.length === 1 ? "set" : "sets"}
