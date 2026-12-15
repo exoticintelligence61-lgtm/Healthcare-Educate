@@ -206,6 +206,13 @@
   padding: 0.0625rem 0;
 }
 
+/* A blank row is a stanza or paragraph break (a poem's verses). An empty paragraph has no height,
+   so give it one text line, as Word does. */
+.qb-rich table[data-borderless="true"] td > p:empty {
+  min-height: 1.5em;
+  min-height: 1lh;
+}
+
 /* The narrow last column of a two-column layout table holds the line numbers. */
 .qb-rich table[data-borderless="true"] td:nth-child(2):last-child {
   width: 1%;
