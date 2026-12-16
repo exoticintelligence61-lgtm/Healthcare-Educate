@@ -114,3 +114,21 @@ export function splitStemTabs(stem: StemBlock[], localQuestionNumber: number): S
     },
   ];
 }
+
+/**
+ * The stem as one continuous list for the review page, which has no tab bar: the blocks of every
+ * tab unlocked at `localQuestionNumber`, in order, so the review shows exactly what the student
+ * could open while answering that question. Each later tab starts with its title in the
+ * highlighted box, unless the tab already opens with one (legacy Additional Information marker).
+ */
+export function reviewStemBlocks(stem: StemBlock[], localQuestionNumber: number): StemBlock[] {
+  return splitStemTabs(stem, localQuestionNumber)
+    .filter((tab) => tab.unlocked)
+    .flatMap((tab, index) => {
+      const first = tab.blocks[0];
+      const opensWithBox = first?.type === "text" && first.variant === "additional-info";
+      if (index === 0 || tab.id === PASSAGE_TAB_ID || opensWithBox) return tab.blocks;
+      const title: StemBlock = { type: "text", variant: "additional-info", value: tab.title };
+      return [title, ...tab.blocks];
+    });
+}

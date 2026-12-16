@@ -11,7 +11,7 @@ import { QuestionPromptCard } from "@/components/practice/view/QuestionPromptCar
 import { ReviewFooter } from "@/components/practice/view/ReviewFooter";
 import { ReviewQuestionView } from "@/components/practice/view/ReviewQuestionView";
 import { StemPanel } from "@/components/practice/view/StemPanel";
-import { PASSAGE_TAB_ID, splitStemTabs } from "@/lib/practice/stemTabs";
+import { PASSAGE_TAB_ID, reviewStemBlocks, splitStemTabs } from "@/lib/practice/stemTabs";
 import { OPTION_LABELS, type EditableSet } from "@/lib/admin/editorState";
 
 type StudentPreviewProps = {
@@ -64,7 +64,7 @@ export function StudentPreview({ set, questionIndex, onQuestionIndexChange, vari
           )}
         </div>
         <ReviewQuestionView
-          stem={set.stem}
+          stem={reviewStemBlocks(set.stem, localNumber)}
           question={question}
           selectedIndex={choice}
           optionLabels={OPTION_LABELS}
