@@ -22,7 +22,7 @@ import { QuestionPromptCard } from "@/components/practice/view/QuestionPromptCar
 import { ReviewFooter } from "@/components/practice/view/ReviewFooter";
 import { ReviewQuestionView } from "@/components/practice/view/ReviewQuestionView";
 import { StemPanel } from "@/components/practice/view/StemPanel";
-import { PASSAGE_TAB_ID, splitStemTabs } from "@/lib/practice/stemTabs";
+import { PASSAGE_TAB_ID, reviewStemBlocks, splitStemTabs } from "@/lib/practice/stemTabs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -739,7 +739,7 @@ export default function PracticeSession() {
 
               {reviewSet && reviewQuestion && (
                 <ReviewQuestionView
-                  stem={reviewSet.stem}
+                  stem={reviewStemBlocks(reviewSet.stem, reviewEntry?.localNumber ?? 1)}
                   question={reviewQuestion}
                   selectedIndex={reviewSelected}
                   optionLabels={optionLabels}
