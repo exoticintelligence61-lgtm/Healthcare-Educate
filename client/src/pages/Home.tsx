@@ -75,7 +75,7 @@ export default function Home() {
                 className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/5 border border-primary/10 text-primary font-semibold text-sm mb-6"
               >
                 <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse"></span>
-                Enrollment for 2025 Now Open
+                Enrollment for 2027 Now Open
               </motion.div>
 
               <motion.h1
