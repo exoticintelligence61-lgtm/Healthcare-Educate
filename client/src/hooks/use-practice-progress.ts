@@ -14,6 +14,7 @@ import {
   updatePracticeAttempt,
   getPracticeCategoryProgress,
   getPracticeProgressSummary,
+  getPracticeStudyStats,
   getPracticeSessionQuestionSet,
   listPracticeQuestionSets,
   recordPracticeAnswer,
@@ -25,6 +26,15 @@ export function usePracticeProgressSummary() {
     queryKey: ["/api/practice/progress"],
     queryFn: getPracticeProgressSummary,
     staleTime: 1000 * 30,
+  });
+}
+
+export function usePracticeStudyStats() {
+  return useQuery({
+    queryKey: ["/api/practice/stats"],
+    queryFn: getPracticeStudyStats,
+    // Finishing a session changes the streak and time: always refetch when the dashboard opens.
+    staleTime: 0,
   });
 }
 
@@ -45,6 +55,7 @@ export function useRecordPracticeAnswer(categoryId?: string) {
       recordPracticeAnswer(input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/practice/progress"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/practice/stats"] });
 
       if (categoryId) {
         queryClient.invalidateQueries({

@@ -21,6 +21,7 @@ import {
   BookOpen,
   Calendar,
   History,
+  PenSquare,
 } from "lucide-react";
 import logoImg from "@assets/final_logo.png";
 
@@ -69,6 +70,20 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 <History className="mr-2 h-4 w-4" />
                 History
               </Button>
+              {user?.isAdmin && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={`text-sm font-medium hover:text-foreground ${
+                    location.startsWith("/admin") ? "text-foreground bg-accent/60" : "text-muted-foreground"
+                  }`}
+                  onClick={() => setLocation("/admin/question-bank")}
+                  data-testid="nav-admin"
+                >
+                  <PenSquare className="mr-2 h-4 w-4" />
+                  Question editor
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"
@@ -131,6 +146,15 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                   <History className="mr-2 h-4 w-4" />
                   <span>Practice History</span>
                 </DropdownMenuItem>
+                {user?.isAdmin && (
+                  <DropdownMenuItem
+                    className="cursor-pointer md:hidden"
+                    onClick={() => setLocation("/admin/question-bank")}
+                  >
+                    <PenSquare className="mr-2 h-4 w-4" />
+                    <span>Question editor</span>
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem className="cursor-pointer">
                   <User className="mr-2 h-4 w-4" />
                   <span>Profile Settings</span>

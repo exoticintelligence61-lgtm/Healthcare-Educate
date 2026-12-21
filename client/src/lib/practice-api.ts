@@ -8,6 +8,7 @@ import type {
   UpdatePracticeAttemptInput,
   PracticeCategoryProgressResponse,
   PracticeProgressSummaryResponse,
+  PracticeStudyStatsResponse,
   PracticeQuestionSetListResponse,
   PracticeQuestionSetResponse,
   PracticeSessionResponse,
@@ -15,6 +16,7 @@ import type {
   ReportPracticeQuestionInput,
 } from "@shared/models/practice";
 import { refreshToken } from "@/lib/api";
+import { ApiError } from "@/lib/api-error";
 import { getAccessToken, setAccessToken } from "@/hooks/use-auth";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "";
@@ -45,7 +47,7 @@ async function parseJsonSafely(response: Response): Promise<any> {
   }
 }
 
-async function authenticatedRequest<T>(
+export async function authenticatedRequest<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
@@ -77,8 +79,9 @@ async function authenticatedRequest<T>(
 
   if (!response.ok) {
     const payload = await parseJsonSafely(response);
-    throw new Error(
+    throw new ApiError(
       payload?.message || `Request failed with ${response.status}`,
+      response.status,
     );
   }
 
@@ -92,6 +95,16 @@ export async function getPracticeProgressSummary() {
     {
       method: "GET",
     },
+  );
+}
+
+export async function getPracticeStudyStats() {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const query = timeZone ? `?${new URLSearchParams({ tz: timeZone })}` : "";
+
+  return authenticatedRequest<PracticeStudyStatsResponse>(
+    `/api/practice/stats${query}`,
+    { method: "GET" },
   );
 }
 

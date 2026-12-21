@@ -32,6 +32,12 @@ export const errorHandler = (
     isOperational = err.isOperational;
   }
 
+  // Request body over the JSON size limit (body-parser sets `type`, not an AppError)
+  if ((err as { type?: string }).type === "entity.too.large") {
+    statusCode = 413;
+    message = "Request is too large. Reduce the content size (e.g. smaller images) and try again.";
+  }
+
   // Prisma errors
   if (err.name === "PrismaClientKnownRequestError") {
     statusCode = 400;

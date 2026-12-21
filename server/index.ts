@@ -50,6 +50,9 @@ app.post(
   },
 );
 
+// Admin question-editor saves carry whole question sets; the default 100kb limit is too small.
+// Must be registered before the global parser, which skips bodies that are already parsed.
+app.use("/api/admin", express.json({ limit: "5mb" }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 app.use(cookieParser());

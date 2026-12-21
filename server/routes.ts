@@ -7,6 +7,7 @@ import { setupAuth } from "./auth";
 import authRoutes from "./routes/authRoutes";
 import paymentRoutes from "./routes/paymentRoutes";
 import practiceRoutes from "./routes/practiceRoutes";
+import adminQuestionRoutes from "./routes/adminQuestionRoutes";
 import { logger } from "./utils/logger";
 
 export async function registerRoutes(
@@ -24,6 +25,9 @@ export async function registerRoutes(
 
   // Practice routes
   app.use("/api/practice", practiceRoutes);
+
+  // Admin question-bank editor routes (admin only)
+  app.use("/api/admin", adminQuestionRoutes);
 
   // App Routes
   app.post("/api/subscribers", async (req, res) => {

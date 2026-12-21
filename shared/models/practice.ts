@@ -14,6 +14,22 @@ export type PracticeCategoryProgress = {
   subcategories: PracticeSubcategoryProgress[];
 };
 
+/** Study habits shown on the dashboard. Accuracy is null until the student has answered something. */
+export type PracticeStudyStats = {
+  streak: { current: number; best: number };
+  /** Estimated from the gaps between answers; gaps over ten minutes count as breaks. */
+  studyMinutes: { total: number; thisMonth: number; lastMonth: number };
+  accuracy: {
+    answered: number;
+    percent: number | null;
+    /** Share correct in the last 30 days and in the 30 before; null when there are too few answers. */
+    last30Percent: number | null;
+    previous30Percent: number | null;
+  };
+};
+
+export type PracticeStudyStatsResponse = PracticeStudyStats;
+
 export type PracticeProgressSummaryResponse = {
   categories: PracticeCategoryProgress[];
 };
@@ -39,9 +55,34 @@ export type PracticeSavedAnswer = {
   isCorrect: boolean;
 };
 
+/** One mark (bold, font size, ...) on a rich-text node. Mirrors ProseMirror JSON. */
+export type RichMark = {
+  type: string;
+  attrs?: Record<string, unknown>;
+};
+
+/** One node of a rich-text document. Mirrors ProseMirror / TipTap JSON. */
+export type RichNode = {
+  type: string;
+  attrs?: Record<string, unknown>;
+  content?: RichNode[];
+  marks?: RichMark[];
+  text?: string;
+};
+
+/**
+ * Rich text authored in the admin editor (TipTap / ProseMirror JSON). The student view and the
+ * admin editor render it through the same `RichContent` component. Legacy content is a plain
+ * string with `$math$` in it and keeps working unchanged. Allowed node and mark types are
+ * listed in `shared/richText.ts`.
+ */
+export type RichDoc = RichNode & { type: "doc" };
+
+export type RichText = string | RichDoc;
+
 export type StemTextBlock = {
   type: "text";
-  value: string;
+  value: RichText;
   variant?: "default" | "additional-info";
   revealAtQuestion?: number;
 };
@@ -53,11 +94,17 @@ export type StemEquationBlock = {
   revealAtQuestion?: number;
 };
 
+export type StemImageAlign = "left" | "center" | "right";
+
 export type StemImageBlock = {
   type: "image";
   url: string;
   alt?: string;
   caption?: string;
+  /** Rendered width as a percentage of the column (1-100). Unset keeps the default max-height sizing. */
+  width?: number;
+  /** Horizontal position of the figure inside the column. Defaults to centred once `width` is set. */
+  align?: StemImageAlign;
   revealAtQuestion?: number;
 };
 
@@ -83,31 +130,46 @@ export type StemVideoBlock = {
   revealAtQuestion?: number;
 };
 
+/**
+ * Starts a stem tab. Blocks after it belong to that tab until the next `tab` block; blocks before
+ * the first `tab` belong to the "Passage" tab. The tab block itself is never rendered.
+ */
+export type StemTabBlock = {
+  type: "tab";
+  title: string;
+  /** Question number (within the set) from which the tab is unlocked. Defaults to 1. */
+  revealAtQuestion?: number;
+};
+
 export type StemBlock =
   | StemTextBlock
   | StemEquationBlock
   | StemImageBlock
   | StemTableBlock
   | StemCodeBlock
-  | StemVideoBlock;
+  | StemVideoBlock
+  | StemTabBlock;
 
 export type WorkedSolutionStep = {
-  heading: string;
-  body: string;
+  heading: RichText;
+  body: RichText;
 };
 
 export type WorkedSolutionElimination = {
+  /** Option label (e.g. "A"). */
   option: string;
-  reason: string;
+  reason: RichText;
 };
 
 export type WorkedSolution = {
-  strategy?: string;
+  strategy?: RichText;
   steps: WorkedSolutionStep[];
   eliminations?: WorkedSolutionElimination[];
-  answer: string;
+  answer: RichText;
   /** Render the answer callout before steps[answerIndex]; defaults to after the last step. */
   answerIndex?: number;
+  /** Render the eliminations before steps[eliminationsIndex]; defaults to after the last step. */
+  eliminationsIndex?: number;
 };
 
 /**
@@ -116,14 +178,14 @@ export type WorkedSolution = {
  */
 export type PracticeOptionTable = {
   columns: string[];
-  rows: string[][];
+  rows: RichText[][];
 };
 
 export type PracticeMcqQuestion = {
   id: string;
-  prompt: string;
+  prompt: RichText;
   contentBlocks?: StemBlock[];
-  options: string[];
+  options: RichText[];
   /** Render the options as table rows (radio in the first cell) instead of text buttons. */
   optionTable?: PracticeOptionTable;
   /** Per-option content (tables, images) shown inside the selectable option, aligned with `options`. */
@@ -131,7 +193,7 @@ export type PracticeMcqQuestion = {
   /** Number of columns for `optionBlocks` options on wide screens (default 1). */
   optionColumns?: 1 | 2;
   correctOptionIndex: number;
-  explanation?: string;
+  explanation?: RichText;
   workedSolution?: WorkedSolution;
 };
 

@@ -130,3 +130,120 @@
     user-select: auto;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Rich text (.qb-rich): drawn identically by the student view and the admin editor.
+   Only block structure lives here. Per-paragraph formatting (alignment, indent, line
+   height, spacing) and character formatting (size, colour) are inline styles on the nodes.
+   --------------------------------------------------------------------------- */
+.qb-rich > * + * {
+  margin-top: 0.75em;
+}
+
+.qb-rich p {
+  margin: 0;
+}
+
+/* `.qb-rich p` above zeroes paragraph margins, which also cancels the gap after a table:
+   keep it so text under a passage table (footnotes, the author line) doesn't touch the last row. */
+.qb-rich > table + p,
+.qb-rich > .tableWrapper + p {
+  margin-top: 0.75em;
+}
+
+/* Text that follows a label ("A." or "A —"): its first paragraph stays on the label's line. */
+.qb-labelled > .qb-rich,
+.qb-labelled > .qb-rich > p:first-child {
+  display: inline;
+}
+
+.qb-rich ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+
+.qb-rich ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+
+.qb-rich li > * + * {
+  margin-top: 0.25em;
+}
+
+.qb-rich table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+
+.qb-rich th,
+.qb-rich td {
+  border: 1px solid hsl(var(--border));
+  padding: 0.375rem 0.75rem;
+  vertical-align: top;
+  text-align: left;
+}
+
+.qb-rich th {
+  background: hsl(var(--muted) / 0.6);
+  font-weight: 600;
+}
+
+.qb-rich td > p,
+.qb-rich th > p {
+  margin: 0;
+}
+
+/* A layout table (e.g. a numbered passage: text in one column, line numbers in the next). */
+.qb-rich table[data-borderless="true"] {
+  font-size: inherit;
+}
+
+.qb-rich table[data-borderless="true"] th,
+.qb-rich table[data-borderless="true"] td {
+  border: 0;
+  padding: 0.0625rem 0;
+}
+
+/* A blank row is a stanza or paragraph break (a poem's verses). An empty paragraph has no height,
+   so give it one text line, as Word does. */
+.qb-rich table[data-borderless="true"] td > p:empty {
+  min-height: 1.5em;
+  min-height: 1lh;
+}
+
+/* The narrow last column of a two-column layout table holds the line numbers. */
+.qb-rich table[data-borderless="true"] td:nth-child(2):last-child {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+  padding-left: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.qb-rich sub,
+.qb-rich sup {
+  font-size: 0.75em;
+  line-height: 0;
+}
+
+/* Editing surface */
+.qb-rich-editable {
+  outline: none;
+  min-height: 1.5em;
+}
+
+.qb-rich-editable .ProseMirror-selectednode {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.qb-rich-editable table {
+  table-layout: fixed;
+}
+
+.qb-rich-editable .selectedCell {
+  background: hsl(var(--primary) / 0.12);
+}

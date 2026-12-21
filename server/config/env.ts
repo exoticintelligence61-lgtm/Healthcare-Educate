@@ -33,6 +33,20 @@ export const config = {
     webhookSecret: process.env.STRIPE_WEBHOOK_SECRET || "",
   },
 
+  // Cloudinary (question-bank image uploads, signed server-side)
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || "",
+    apiKey: process.env.CLOUDINARY_API_KEY || "",
+    apiSecret: process.env.CLOUDINARY_API_SECRET || "",
+  },
+
+  // OpenAI: reads the layout of uploaded Word question files
+  openai: {
+    apiKey: process.env.OPENAI_API_KEY || "",
+    importModel: process.env.OPENAI_IMPORT_MODEL || "gpt-6-luna",
+    reasoningEffort: (process.env.OPENAI_IMPORT_EFFORT || "low") as "low" | "medium" | "high",
+  },
+
   // Frontend URL
   frontendUrl: process.env.FRONTEND_URL || "http://localhost:5173",
 };

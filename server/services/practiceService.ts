@@ -1,4 +1,5 @@
 import type {
+  PracticeStudyStats,
   CreatePracticeAttemptInput,
   CreatePracticeQuestionSetInput,
   PracticeAttemptDetail,
@@ -117,6 +118,75 @@ async function getAnsweredCountsBySubcategory(
   return new Map(grouped.map((item) => [item.subcategoryId, item._count._all]));
 }
 
+
+function resolveTimeZone(requested?: string): string {
+  if (!requested) return "UTC";
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: requested });
+    return requested;
+  } catch {
+    return "UTC";
+  }
+}
+
+const dayNumber = (day: string): number => {
+  const [y, m, d] = day.split("-").map(Number);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+};
+
+/** Consecutive-day runs from sorted "YYYY-MM-DD" days; `today` keeps a streak alive until the day ends. */
+export function computeStreaks(
+  days: string[],
+  today: string,
+): { current: number; best: number } {
+  const numbers = Array.from(new Set(days.map(dayNumber))).sort((a, b) => a - b);
+  let best = 0;
+  let run = 0;
+  numbers.forEach((n, i) => {
+    run = i > 0 && n - numbers[i - 1] === 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+  });
+
+  const set = new Set(numbers);
+  let cursor = dayNumber(today);
+  if (!set.has(cursor)) cursor -= 1;
+  let current = 0;
+  while (set.has(cursor)) {
+    current += 1;
+    cursor -= 1;
+  }
+  return { current, best };
+}
+
+function percentOf(correct: number, total: number, minimum = 1): number | null {
+  return total >= minimum ? Math.round((correct / total) * 100) : null;
+}
+
+/**
+ * Questions students can actually practise per subcategory: those in published sets. The
+ * `totalQuestions` stored on the catalog is a planning target, so it is never shown as a count.
+ */
+async function getLiveQuestionCounts(
+  subcategoryIds: string[],
+): Promise<Map<string, number>> {
+  if (subcategoryIds.length === 0) {
+    return new Map<string, number>();
+  }
+
+  const rows = await prisma.$queryRaw<
+    Array<{ subcategoryId: string; total: bigint | number }>
+  >(Prisma.sql`
+    SELECT "subcategoryId", COALESCE(SUM(jsonb_array_length("questions"::jsonb)), 0) AS total
+    FROM "PracticeQuestionSet"
+    WHERE "isPublished" = true
+      AND jsonb_typeof("questions"::jsonb) = 'array'
+      AND "subcategoryId" IN (${Prisma.join(subcategoryIds)})
+    GROUP BY "subcategoryId"
+  `);
+
+  return new Map(rows.map((row) => [row.subcategoryId, Number(row.total)]));
+}
+
 function mapCategoryProgress(
   categories: Array<{
     id: string;
@@ -130,12 +200,13 @@ function mapCategoryProgress(
     }>;
   }>,
   answeredCountMap: Map<string, number>,
+  liveCountMap: Map<string, number>,
 ): PracticeCategoryProgress[] {
   return categories.map((category) => {
     const subcategories = category.subcategories.map((sub) => ({
       id: sub.id,
       name: sub.name,
-      totalQuestions: sub.totalQuestions,
+      totalQuestions: liveCountMap.get(sub.id) ?? 0,
       answeredQuestions: answeredCountMap.get(sub.id) ?? 0,
       comingSoon: sub.comingSoon,
     }));
@@ -144,18 +215,22 @@ function mapCategoryProgress(
       (sum, sub) => sum + sub.answeredQuestions,
       0,
     );
+    const totalQuestions = subcategories.reduce(
+      (sum, sub) => sum + sub.totalQuestions,
+      0,
+    );
 
     return {
       id: category.id,
       name: category.name,
-      totalQuestions: category.totalQuestions,
+      totalQuestions,
       answeredQuestions,
       subcategories,
     };
   });
 }
 
-function mapQuestionSet(questionSet: {
+export function mapQuestionSet(questionSet: {
   id: number;
   categoryId: string;
   subcategoryId: string;
@@ -371,7 +446,9 @@ export class PracticeService {
       allSubcategoryIds,
     );
 
-    return mapCategoryProgress(categories, answeredCountMap);
+    const liveCountMap = await getLiveQuestionCounts(allSubcategoryIds);
+
+    return mapCategoryProgress(categories, answeredCountMap, liveCountMap);
   }
 
   async getCategoryProgress(
@@ -405,7 +482,109 @@ export class PracticeService {
       subcategoryIds,
     );
 
-    return mapCategoryProgress([category], answeredCountMap)[0];
+    const liveCountMap = await getLiveQuestionCounts(subcategoryIds);
+
+    return mapCategoryProgress([category], answeredCountMap, liveCountMap)[0];
+  }
+
+  async getStudyStats(
+    userId: number,
+    requestedTimeZone?: string,
+  ): Promise<PracticeStudyStats> {
+    const timeZone = resolveTimeZone(requestedTimeZone);
+
+    const [dayRows, timeRows, accuracyRows, progressRows] = await Promise.all([
+      // Every day with at least one answer, in the student's own time zone.
+      prisma.$queryRaw<Array<{ day: string }>>(Prisma.sql`
+        SELECT DISTINCT to_char((t AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day
+        FROM (
+          SELECT "firstAnsweredAt" AS t FROM "PracticeQuestionProgress" WHERE "userId" = ${userId}
+          UNION ALL
+          SELECT "lastAnsweredAt" FROM "PracticeQuestionProgress" WHERE "userId" = ${userId}
+          UNION ALL
+          SELECT ans."answeredAt" FROM "PracticeAttemptAnswer" ans
+            JOIN "PracticeAttempt" att ON att."id" = ans."attemptId" WHERE att."userId" = ${userId}
+        ) times
+      `),
+      // Time between consecutive answers of an attempt (starting from when it began), skipping breaks.
+      prisma.$queryRaw<
+        Array<{ total: number | null; this_month: number | null; last_month: number | null }>
+      >(Prisma.sql`
+        WITH points AS (
+          SELECT att."id" AS attempt_id, att."startedAt" AS t FROM "PracticeAttempt" att WHERE att."userId" = ${userId}
+          UNION ALL
+          SELECT ans."attemptId", ans."answeredAt" FROM "PracticeAttemptAnswer" ans
+            JOIN "PracticeAttempt" att ON att."id" = ans."attemptId" WHERE att."userId" = ${userId}
+        ),
+        gaps AS (
+          SELECT t, EXTRACT(EPOCH FROM (t - LAG(t) OVER (PARTITION BY attempt_id ORDER BY t))) AS secs
+          FROM points
+        ),
+        local AS (
+          SELECT (t AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone} AS lt, secs
+          FROM gaps WHERE secs IS NOT NULL AND secs <= 600
+        ),
+        bounds AS (
+          SELECT date_trunc('month', now() AT TIME ZONE ${timeZone}) AS this_start
+        )
+        SELECT
+          COALESCE(SUM(secs), 0)::float AS total,
+          COALESCE(SUM(secs) FILTER (WHERE lt >= this_start), 0)::float AS this_month,
+          COALESCE(SUM(secs) FILTER (WHERE lt >= this_start - interval '1 month' AND lt < this_start), 0)::float AS last_month
+        FROM local, bounds
+      `),
+      prisma.$queryRaw<Array<{ period: string; total: bigint; correct: bigint }>>(Prisma.sql`
+        SELECT CASE WHEN ans."answeredAt" >= now() - interval '30 days' THEN 'last30' ELSE 'previous30' END AS period,
+               COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE ans."isCorrect") AS correct
+        FROM "PracticeAttemptAnswer" ans
+          JOIN "PracticeAttempt" att ON att."id" = ans."attemptId"
+        WHERE att."userId" = ${userId} AND ans."answeredAt" >= now() - interval '60 days'
+        GROUP BY 1
+      `),
+      prisma.practiceQuestionProgress.groupBy({
+        by: ["isCorrect"],
+        where: { userId },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const today = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+
+    const toMinutes = (seconds: number | null | undefined) =>
+      Math.round((seconds ?? 0) / 60);
+    const time = timeRows[0];
+
+    const correct =
+      progressRows.find((row) => row.isCorrect)?._count._all ?? 0;
+    const answered = progressRows.reduce((sum, row) => sum + row._count._all, 0);
+    const period = (name: string) => {
+      const row = accuracyRows.find((r) => r.period === name);
+      return row ? percentOf(Number(row.correct), Number(row.total), 5) : null;
+    };
+
+    return {
+      streak: computeStreaks(
+        dayRows.map((row) => row.day),
+        today,
+      ),
+      studyMinutes: {
+        total: toMinutes(time?.total),
+        thisMonth: toMinutes(time?.this_month),
+        lastMonth: toMinutes(time?.last_month),
+      },
+      accuracy: {
+        answered,
+        percent: percentOf(correct, answered),
+        last30Percent: period("last30"),
+        previous30Percent: period("previous30"),
+      },
+    };
   }
 
   async recordAnswer(userId: number, input: RecordPracticeAnswerInput) {

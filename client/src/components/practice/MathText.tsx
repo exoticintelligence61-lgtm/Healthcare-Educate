@@ -2,7 +2,8 @@ import { BlockMath, InlineMath } from "react-katex";
 
 const MATH_SEGMENT_RE = /(\$\$[\s\S]+?\$\$|\$[^$\n]+?\$)/g;
 
-function normalizeMath(raw: string): string {
+/** Strips `$` delimiters and un-doubles `\\\\cmd` that survived JSON persistence. */
+export function normalizeMath(raw: string): string {
   return raw
     .replace(/^\$\$?\s*/, "")
     .replace(/\s*\$\$?$/, "")

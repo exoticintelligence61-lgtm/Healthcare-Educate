@@ -1,9 +1,11 @@
 import type { StemBlock, StemImageBlock } from "@shared/models/practice";
 import { BlockMath, InlineMath } from "react-katex";
-import { MathText } from "./MathText";
+import { RichContent, richWrapperTag } from "./RichContent";
 import { useState } from "react";
 import { ImageLightbox } from "./ImageLightbox";
 import { ZoomIn } from "lucide-react";
+import { ImageResizeHandles } from "./ImageResizeHandles";
+import { useImageResize } from "@/lib/rich/useImageResize";
 
 type StemBlockRendererProps = {
   blocks: StemBlock[];
@@ -72,30 +74,64 @@ function optimizeCloudinaryImageUrl(url: string): string {
   return url;
 }
 
-function ImageBlock({ block, compact }: { block: StemImageBlock; compact: boolean }) {
+type ImageBlockProps = {
+  block: StemImageBlock;
+  compact: boolean;
+  /** Editor mode: no lightbox; resize handles while selected. */
+  editable?: boolean;
+  selected?: boolean;
+  onResize?: (widthPercent: number) => void;
+};
+
+export function ImageBlock({ block, compact, editable = false, selected = false, onResize }: ImageBlockProps) {
   const [open, setOpen] = useState(false);
+  const { boxRef, startResize, handleSides } = useImageResize(block.align ?? "center", onResize);
   const optimizedUrl = optimizeCloudinaryImageUrl(block.url);
+  // Authored layout: an explicit width and/or alignment replaces the default max-height sizing.
+  const hasAuthoredLayout = block.width !== undefined || block.align !== undefined;
+  const align = block.align ?? "center";
+  const figureStyle = hasAuthoredLayout
+    ? {
+        width: `${block.width ?? 100}%`,
+        marginLeft: align === "left" ? 0 : "auto",
+        marginRight: align === "right" ? 0 : "auto",
+      }
+    : undefined;
   return (
     <>
       <figure
-        className="rounded-lg border border-border/60 bg-muted/20 p-3 cursor-zoom-in group relative"
-        onClick={() => setOpen(true)}
+        ref={boxRef as React.RefObject<HTMLElement>}
+        className={[
+          "rounded-lg border border-border/60 bg-muted/20 p-3",
+          editable ? "" : "cursor-zoom-in",
+          "group relative",
+          selected ? "ring-2 ring-primary ring-offset-2" : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        style={figureStyle}
+        onClick={editable ? undefined : () => setOpen(true)}
         onContextMenu={(event) => event.preventDefault()}
       >
         <img
           src={optimizedUrl}
           alt={block.alt || "Stem figure"}
-          className={`w-full ${compact ? "max-h-[180px]" : "max-h-[300px]"} object-contain rounded-md mx-auto`}
+          className={`w-full ${
+            hasAuthoredLayout ? "h-auto" : compact ? "max-h-[180px]" : "max-h-[300px]"
+          } object-contain rounded-md mx-auto`}
           loading="lazy"
           draggable={false}
           onContextMenu={(event) => event.preventDefault()}
         />
-        <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-background/80 rounded p-1">
-          <ZoomIn className="w-4 h-4 text-muted-foreground" />
-        </div>
+        {!editable && (
+          <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity bg-background/80 rounded p-1">
+            <ZoomIn className="w-4 h-4 text-muted-foreground" />
+          </div>
+        )}
+        {editable && selected && <ImageResizeHandles sides={handleSides} onStart={startResize} />}
         {block.caption && (
           <figcaption className="text-xs text-muted-foreground mt-2">
-            <MathText text={block.caption} />
+            <RichContent value={block.caption} />
           </figcaption>
         )}
       </figure>
@@ -122,21 +158,23 @@ export function StemBlockRenderer({
         const key = `${block.type}-${index}`;
 
         if (block.type === "text") {
+          const Tag = richWrapperTag(block.value, "p");
+
           if (block.variant === "additional-info") {
             return (
               <div
                 key={key}
                 className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3"
               >
-                <p className="text-base font-semibold leading-7 text-foreground whitespace-pre-line">
-                  <MathText text={block.value} />
-                </p>
+                <Tag className="text-base font-semibold leading-7 text-foreground whitespace-pre-line">
+                  <RichContent value={block.value} />
+                </Tag>
               </div>
             );
           }
 
           return (
-            <p
+            <Tag
               key={key}
               className={
                 emphasizeText
@@ -144,8 +182,8 @@ export function StemBlockRenderer({
                   : "text-sm leading-7 text-foreground/90 whitespace-pre-line"
               }
             >
-              <MathText text={block.value} />
-            </p>
+              <RichContent value={block.value} />
+            </Tag>
           );
         }
 

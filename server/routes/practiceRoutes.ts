@@ -8,6 +8,7 @@ import {
 import { asyncHandler } from "../middleware/errorHandler";
 import { ValidationError } from "../utils/AppError";
 import { practiceService } from "../services/practiceService";
+import { createQuestionSetSchema } from "@shared/schema";
 
 const router = Router();
 
@@ -40,91 +41,6 @@ const updateAttemptSchema = z.object({
   currentQuestionIndex: z.number().int().nonnegative().optional(),
   bookmarkedKeys: z.array(z.string().min(1).max(200)).max(500).optional(),
   action: z.enum(["save", "finish"]).optional(),
-});
-
-const stemBlockSchema = z.discriminatedUnion("type", [
-  z.object({
-    type: z.literal("text"),
-    value: z.string().min(1),
-    variant: z.enum(["default", "additional-info"]).optional(),
-    revealAtQuestion: z.number().int().positive().optional(),
-  }),
-  z.object({
-    type: z.literal("equation"),
-    value: z.string().min(1),
-    mode: z.enum(["inline", "block"]).optional(),
-    revealAtQuestion: z.number().int().positive().optional(),
-  }),
-  z.object({
-    type: z.literal("image"),
-    url: z.string().url(),
-    alt: z.string().optional(),
-    caption: z.string().optional(),
-    revealAtQuestion: z.number().int().positive().optional(),
-  }),
-  z.object({
-    type: z.literal("table"),
-    columns: z.array(z.string()).min(1),
-    rows: z.array(z.array(z.string())).min(1),
-    caption: z.string().optional(),
-    revealAtQuestion: z.number().int().positive().optional(),
-  }),
-  z.object({
-    type: z.literal("code"),
-    value: z.string().min(1),
-    language: z.string().optional(),
-    revealAtQuestion: z.number().int().positive().optional(),
-  }),
-  z.object({
-    type: z.literal("video"),
-    url: z.string().url(),
-    title: z.string().optional(),
-    revealAtQuestion: z.number().int().positive().optional(),
-  }),
-]);
-
-const workedSolutionSchema = z.object({
-  strategy: z.string().optional(),
-  steps: z.array(
-    z.object({
-      heading: z.string().min(1),
-      body: z.string().min(1),
-    }),
-  ),
-  eliminations: z
-    .array(
-      z.object({
-        option: z.string().min(1),
-        reason: z.string().min(1),
-      }),
-    )
-    .optional(),
-  answer: z.string().min(1),
-  answerIndex: z.number().int().nonnegative().optional(),
-});
-
-const mcqQuestionSchema = z
-  .object({
-    id: z.string().min(1),
-    prompt: z.string().min(1),
-    contentBlocks: z.array(stemBlockSchema).optional(),
-    options: z.array(z.string().min(1)).min(2),
-    correctOptionIndex: z.number().int().nonnegative(),
-    explanation: z.string().optional(),
-    workedSolution: workedSolutionSchema.optional(),
-  })
-  .refine((question) => question.correctOptionIndex < question.options.length, {
-    message: "correctOptionIndex must be within options bounds",
-    path: ["correctOptionIndex"],
-  });
-
-const createQuestionSetSchema = z.object({
-  categoryId: z.string().min(1),
-  subcategoryId: z.string().min(1),
-  title: z.string().min(1),
-  stem: z.array(stemBlockSchema).min(1),
-  questions: z.array(mcqQuestionSchema).min(1),
-  isPublished: z.boolean().optional(),
 });
 
 function readRequiredQueryParam(
@@ -160,6 +76,30 @@ router.get(
       data: {
         categories,
       },
+    });
+  }),
+);
+
+router.get(
+  "/stats",
+  authenticate,
+  asyncHandler(async (req: Request, res: Response) => {
+    const userId = req.user?.userId;
+
+    if (!userId) {
+      return res.status(401).json({
+        status: "error",
+        message: "Unauthorized",
+      });
+    }
+
+    const timeZone =
+      typeof req.query.tz === "string" ? req.query.tz.slice(0, 64) : undefined;
+    const stats = await practiceService.getStudyStats(userId, timeZone);
+
+    return res.status(200).json({
+      status: "success",
+      data: stats,
     });
   }),
 );
