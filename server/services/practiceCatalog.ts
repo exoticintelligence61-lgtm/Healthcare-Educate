@@ -24,6 +24,7 @@ export const PRACTICE_CATALOG_SEED: PracticeCatalogSeedCategory[] = [
       { name: "Journalism", totalQuestions: 80 },
       { name: "Miscellaneous", totalQuestions: 112 },
       { name: "Poetry", totalQuestions: 170 },
+      { name: "Comments", totalQuestions: 0 },
     ],
   },
   {
