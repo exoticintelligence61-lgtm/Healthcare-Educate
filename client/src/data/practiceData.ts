@@ -45,7 +45,9 @@ export const categories: Category[] = [
       sub("Diagrams and Data", 4, 64),
       sub("Journalism", 3, 80),
       sub("Miscellaneous", 0, 112),
+      sub("Miscellaneous2", 0, 112),
       sub("Poetry", 0, 170),
+      sub("Comments", 0, 0),
     ],
   },
   {
