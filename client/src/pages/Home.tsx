@@ -85,7 +85,7 @@ export default function Home() {
                 Begin your journey <br className="hidden lg:block" />
                 into{" "}
                 <span className="text-primary relative inline-block">
-                  MED
+                  MEDICINE
                   <svg
                     className="absolute w-full h-3 -bottom-1 left-0 text-secondary opacity-50 -z-10"
                     viewBox="0 0 100 10"
