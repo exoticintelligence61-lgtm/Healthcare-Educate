@@ -218,6 +218,23 @@ model PracticeQuestionSet {
 
   category    PracticeCategory    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   subcategory PracticeSubcategory @relation(fields: [subcategoryId], references: [id], onDelete: Cascade)
+  revisions   PracticeQuestionSetRevision[]
 
   @@index([categoryId, subcategoryId, isPublished])
+}
+
+// Snapshot of a question set taken just before an admin save overwrote it, so any save can be
+// rolled back. `editedById` is the admin whose save replaced this version.
+model PracticeQuestionSetRevision {
+  id            Int      @id @default(autoincrement())
+  questionSetId Int
+  title         String
+  stem          Json
+  questions     Json
+  editedById    Int?
+  createdAt     DateTime @default(now())
+
+  questionSet PracticeQuestionSet @relation(fields: [questionSetId], references: [id], onDelete: Cascade)
+
+  @@index([questionSetId, createdAt])
 }

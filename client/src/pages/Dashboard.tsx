@@ -13,7 +13,6 @@ import {
   BookOpen,
   Calendar,
   TrendingUp,
-  FileText,
   ArrowRight,
   LogOut,
   User,
@@ -42,30 +41,119 @@ import {
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import logoImg from "@assets/final_logo.png";
 import { useTheme } from "@/components/theme-provider";
+import {
+  usePracticeAttempts,
+  usePracticeProgressSummary,
+  usePracticeStudyStats,
+} from "@/hooks/use-practice-progress";
+
+const formatStudyTime = (minutes: number) =>
+  minutes < 60 ? `${minutes} min` : `${(minutes / 60).toFixed(1)} hrs`;
+
+const pluralDays = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
+const signed = (n: number) => `${n > 0 ? "+" : ""}${n}%`;
+
+function timeAgo(iso: string): string {
+  const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+  const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+    ["day", 86_400],
+    ["hour", 3_600],
+    ["minute", 60],
+  ];
+  const format = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
+  }
+  return "Just now";
+}
 
 export default function Dashboard() {
   const { user, logout } = useAuth();
   const [, setLocation] = useLocation();
   const { theme, setTheme } = useTheme();
 
+  const { data: progress } = usePracticeProgressSummary();
+  const { data: stats } = usePracticeStudyStats();
+  const { data: attemptData } = usePracticeAttempts();
+
+  const categories = progress?.categories ?? [];
+  const totalQuestions = categories.reduce((sum, c) => sum + c.totalQuestions, 0);
+  const answeredQuestions = categories.reduce((sum, c) => sum + c.answeredQuestions, 0);
+  const percentOf = (done: number, total: number) =>
+    total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+  const overallPercent = percentOf(answeredQuestions, totalQuestions);
+
+  const sumOf = (list: typeof categories) => ({
+    done: list.reduce((sum, c) => sum + c.answeredQuestions, 0),
+    total: list.reduce((sum, c) => sum + c.totalQuestions, 0),
+  });
   const sections = [
-    { code: "S1", name: "Humanities & Social Sciences", progress: 60, done: 8, total: 12 },
-    { code: "S2", name: "Written Communication", progress: 45, done: 2, total: 5 },
-    { code: "S3", name: "Biological & Physical Sciences", progress: 30, done: 2, total: 7 },
+    { code: "S1", name: "Humanities & Social Sciences", ...sumOf(categories.filter((c) => c.id === "humanities")) },
+    { code: "S3", name: "Biological & Physical Sciences", ...sumOf(categories.filter((c) => c.id !== "humanities")) },
+  ].map((section) => ({ ...section, progress: percentOf(section.done, section.total) }));
+
+  const next = categories
+    .flatMap((c) => c.subcategories.map((sub) => ({ ...sub, categoryId: c.id })))
+    .find((sub) => !sub.comingSoon && sub.totalQuestions > sub.answeredQuestions);
+
+  const accuracy = stats?.accuracy;
+  const accuracyChange =
+    accuracy?.last30Percent != null && accuracy.previous30Percent != null
+      ? accuracy.last30Percent - accuracy.previous30Percent
+      : null;
+  const minutes = stats?.studyMinutes;
+
+  const statCards = [
+    {
+      label: "Study streak",
+      value: stats ? pluralDays(stats.streak.current) : "—",
+      icon: Flame,
+      sub: stats ? `Personal best: ${pluralDays(stats.streak.best)}` : "",
+    },
+    {
+      label: "Time studied",
+      value: minutes ? formatStudyTime(minutes.total) : "—",
+      icon: Timer,
+      sub: minutes
+        ? minutes.lastMonth > 0 && minutes.thisMonth > 0
+          ? `${signed(Math.round(((minutes.thisMonth - minutes.lastMonth) / minutes.lastMonth) * 100))} vs last month`
+          : minutes.thisMonth > 0
+            ? `${formatStudyTime(minutes.thisMonth)} this month`
+            : "No study yet this month"
+        : "",
+    },
+    {
+      label: "Questions done",
+      value: progress ? answeredQuestions.toLocaleString() : "—",
+      icon: Target,
+      sub: progress ? `of ${totalQuestions.toLocaleString()} available` : "",
+    },
+    {
+      label: "Average score",
+      value: accuracy?.percent != null ? `${accuracy.percent}%` : "—",
+      icon: Trophy,
+      sub: !accuracy
+        ? ""
+        : accuracyChange !== null
+          ? `${signed(accuracyChange)} vs the 30 days before`
+          : accuracy.answered > 0
+            ? `Across ${accuracy.answered.toLocaleString()} answered questions`
+            : "Answer questions to see your score",
+    },
   ];
 
-  const recentActivity = [
-    { icon: FileText, title: "Section II Essay submitted", meta: "Pending review", time: "2h ago" },
-    { icon: TrendingUp, title: "Biology Mock Test completed", meta: "Score: 78%", time: "Yesterday" },
-    { icon: CheckCircle2, title: "Chemistry module finished", meta: "Unit complete", time: "2 days ago" },
-    { icon: MessageSquare, title: "Tutor feedback received", meta: "4 new comments", time: "3 days ago" },
-  ];
-
-  const upcomingSessions = [
-    { title: "S3 Physics Workshop", day: "12", month: "Feb", time: "7:00 PM AEDT" },
-    { title: "S2 Critical Thinking", day: "15", month: "Feb", time: "6:30 PM AEDT" },
-    { title: "S1 Essay Techniques", day: "18", month: "Feb", time: "8:00 PM AEDT" },
-  ];
+  const recentActivity = (attemptData?.attempts ?? []).slice(0, 5).map((attempt) => {
+    const completed = attempt.status === "COMPLETED";
+    return {
+      icon: completed ? CheckCircle2 : TrendingUp,
+      title: `${attempt.subcategoryName} ${completed ? "completed" : "in progress"}`,
+      meta: completed
+        ? `Score: ${percentOf(attempt.correctQuestions, attempt.answeredQuestions)}% (${attempt.correctQuestions}/${attempt.answeredQuestions})`
+        : `${attempt.answeredQuestions} of ${attempt.totalQuestions} answered`,
+      time: timeAgo(attempt.completedAt ?? attempt.updatedAt),
+    };
+  });
 
   return (
     <div className="min-h-screen bg-background">
@@ -187,18 +275,13 @@ export default function Dashboard() {
           </div>
           <Badge variant="outline" className="text-xs gap-1.5 h-7 px-3">
             <CheckCircle2 className="w-3 h-3 text-primary" />
-            GAMSAT — 45% complete
+            GAMSAT — {overallPercent}% complete
           </Badge>
         </div>
 
         {/* Stats strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 border border-border rounded-xl mb-7 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
-          {[
-            { label: "Study streak", value: "12 days", icon: Flame, sub: "Personal best: 18 days" },
-            { label: "Hours studied", value: "48.5 hrs", icon: Timer, sub: "+12% this month" },
-            { label: "Questions done", value: "840", icon: Target, sub: "of 2,400 total" },
-            { label: "Average score", value: "78%", icon: Trophy, sub: "+5% from last month" },
-          ].map((stat, i) => (
+          {statCards.map((stat, i) => (
             <div key={i} className="px-6 py-5">
               <div className="flex items-center justify-between mb-3">
                 <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">
@@ -226,7 +309,13 @@ export default function Dashboard() {
                   <Button
                     size="sm"
                     className="bg-primary text-primary-foreground hover:bg-primary/90 h-7 text-xs font-semibold px-3"
-                    onClick={() => setLocation("/dashboard/practice")}
+                    onClick={() =>
+                      setLocation(
+                        next
+                          ? `/dashboard/practice/${next.categoryId}/${next.id}/setup`
+                          : "/dashboard/practice",
+                      )
+                    }
                   >
                     Continue studying
                     <ArrowRight className="ml-1.5 w-3 h-3" />
@@ -238,9 +327,9 @@ export default function Dashboard() {
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs text-muted-foreground font-medium">Overall progress</span>
-                    <span className="text-xs font-bold text-primary">45%</span>
+                    <span className="text-xs font-bold text-primary">{overallPercent}%</span>
                   </div>
-                  <Progress value={45} className="h-2" />
+                  <Progress value={overallPercent} className="h-2" />
                 </div>
 
                 {/* Per section */}
@@ -255,7 +344,7 @@ export default function Dashboard() {
                           <span className="text-sm font-medium">{s.name}</span>
                         </div>
                         <span className="text-xs text-muted-foreground shrink-0 ml-3">
-                          {s.done}/{s.total}
+                          {s.total > 0 ? `${s.done}/${s.total}` : "No questions yet"}
                         </span>
                       </div>
                       <Progress value={s.progress} className="h-1.5" />
@@ -266,12 +355,10 @@ export default function Dashboard() {
                 {/* Footer stats */}
                 <div className="flex items-center gap-6 pt-4 border-t border-border text-xs text-muted-foreground">
                   <span>
-                    <span className="font-semibold text-foreground">11</span> of 24 modules done
+                    <span className="font-semibold text-foreground">{answeredQuestions.toLocaleString()}</span>{" "}
+                    of {totalQuestions.toLocaleString()} questions answered
                   </span>
-                  <span>
-                    <span className="font-semibold text-foreground">840</span> questions answered
-                  </span>
-                  <span className="ml-auto">Next: Physics II</span>
+                  {next && <span className="ml-auto">Next: {next.name}</span>}
                 </div>
               </CardContent>
             </Card>
@@ -281,15 +368,26 @@ export default function Dashboard() {
               <CardHeader className="pb-4 border-b border-border">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-sm font-semibold">Recent Activity</CardTitle>
-                  <Button variant="ghost" size="sm" className="text-xs text-primary h-7 px-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-xs text-primary h-7 px-2"
+                    onClick={() => setLocation(PRACTICE_HISTORY_PATH)}
+                  >
                     View all
                   </Button>
                 </div>
               </CardHeader>
               <CardContent className="p-0">
+                {recentActivity.length === 0 && (
+                  <p className="px-6 py-8 text-sm text-muted-foreground">
+                    No practice yet. Start a topic and your activity will show here.
+                  </p>
+                )}
                 {recentActivity.map((item, i) => (
                   <div
                     key={i}
+                    onClick={() => setLocation(PRACTICE_HISTORY_PATH)}
                     className="flex items-center gap-4 px-6 py-4 border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer group"
                   >
                     <div className="w-8 h-8 rounded-lg border border-border flex items-center justify-center shrink-0 group-hover:border-primary/40 transition-colors">
@@ -313,36 +411,10 @@ export default function Dashboard() {
               <CardHeader className="pb-4 border-b border-border">
                 <CardTitle className="text-sm font-semibold">Upcoming Sessions</CardTitle>
               </CardHeader>
-              <CardContent className="p-0">
-                {upcomingSessions.map((s, i) => (
-                  <div
-                    key={i}
-                    className="flex items-center gap-4 px-5 py-4 border-b border-border last:border-0 hover:bg-muted/30 transition-colors cursor-pointer group"
-                  >
-                    <div className="text-center w-9 shrink-0">
-                      <p className="text-[10px] font-semibold text-muted-foreground uppercase leading-none mb-1">
-                        {s.month}
-                      </p>
-                      <p className="text-xl font-bold leading-none">{s.day}</p>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium group-hover:text-primary transition-colors">
-                        {s.title}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{s.time}</p>
-                    </div>
-                  </div>
-                ))}
-                <div className="p-4">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full text-xs text-muted-foreground border border-border h-8 hover:text-foreground"
-                  >
-                    View full schedule
-                    <Calendar className="ml-1.5 w-3.5 h-3.5" />
-                  </Button>
-                </div>
+              <CardContent className="px-5 py-6">
+                <p className="text-sm text-muted-foreground">
+                  No live sessions are scheduled yet. They will appear here when your tutors add them.
+                </p>
               </CardContent>
             </Card>
 

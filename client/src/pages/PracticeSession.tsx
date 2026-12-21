@@ -12,8 +12,17 @@ import {
   getPracticeSessionPath,
   PRACTICE_HISTORY_PATH,
 } from "@/lib/practice-routes";
-import { StemBlockRenderer } from "@/components/practice/StemBlockRenderer";
-import { QuestionOptions, hasRichOptions } from "@/components/practice/QuestionOptions";
+import { QuestionOptions } from "@/components/practice/QuestionOptions";
+import {
+  QuestionAside,
+  QuestionSetLayout,
+  StemSection,
+} from "@/components/practice/view/QuestionSetLayout";
+import { QuestionPromptCard } from "@/components/practice/view/QuestionPromptCard";
+import { ReviewFooter } from "@/components/practice/view/ReviewFooter";
+import { ReviewQuestionView } from "@/components/practice/view/ReviewQuestionView";
+import { StemPanel } from "@/components/practice/view/StemPanel";
+import { PASSAGE_TAB_ID, reviewStemBlocks, splitStemTabs } from "@/lib/practice/stemTabs";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,10 +33,8 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleX, Flag, FlaskConical, Lock, LogOut, Navigation, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleX, FlaskConical, LogOut, Navigation, X } from "lucide-react";
 import { Watermark } from "@/components/practice/Watermark";
-import { MathText } from "@/components/practice/MathText";
-import { WorkedSolutionView } from "@/components/practice/WorkedSolutionView";
 
 const OPTION_LABELS = ["A", "B", "C", "D", "E"];
 
@@ -99,8 +106,9 @@ export default function PracticeSession() {
   >({});
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
   const [showNavigator, setShowNavigator] = useState(false);
-  const [activeStemTab, setActiveStemTab] = useState<"passage" | "additional">("passage");
-  const [seenAdditionalInfoSetIds, setSeenAdditionalInfoSetIds] = useState<Set<number>>(new Set());
+  const [activeStemTab, setActiveStemTab] = useState<string>(PASSAGE_TAB_ID);
+  // Keys are `${questionSetId}:${tabId}`; a tab shows a "new" dot until it has been opened.
+  const [seenStemTabKeys, setSeenStemTabKeys] = useState<Set<string>>(new Set());
   const [showPreFinish, setShowPreFinish] = useState(false);
   const [completedAt, setCompletedAt] = useState<Date | null>(null);
   const [isReviewMode, setIsReviewMode] = useState(false);
@@ -243,61 +251,25 @@ export default function PracticeSession() {
     saveSnapshot,
   ]);
 
-  // Additional information is authored as the tail of the stem array,
-  // starting at the block marked variant "additional-info" (Medify-style:
-  // shown in its own tab rather than inline in the passage).
-  const additionalInfoStartIndex = useMemo(() => {
-    if (!questionSet) return -1;
-    return questionSet.stem.findIndex(
-      (block) => block.type === "text" && block.variant === "additional-info",
-    );
-  }, [questionSet]);
-
-  const hasAdditionalInfo = additionalInfoStartIndex !== -1;
-
-  const additionalInfoUnlockQuestion = useMemo(() => {
-    if (!questionSet || !hasAdditionalInfo) return 1;
-    return questionSet.stem[additionalInfoStartIndex].revealAtQuestion ?? 1;
-  }, [questionSet, hasAdditionalInfo, additionalInfoStartIndex]);
-
-  const isAdditionalInfoUnlocked =
-    hasAdditionalInfo && currentLocalQuestionNumber >= additionalInfoUnlockQuestion;
-
-  const visiblePassageBlocks = useMemo(() => {
-    if (!questionSet) return [];
-    const blocks = hasAdditionalInfo
-      ? questionSet.stem.slice(0, additionalInfoStartIndex)
-      : questionSet.stem;
-    return blocks.filter(
-      (block) =>
-        !block.revealAtQuestion ||
-        block.revealAtQuestion <= currentLocalQuestionNumber,
-    );
-  }, [questionSet, hasAdditionalInfo, additionalInfoStartIndex, currentLocalQuestionNumber]);
-
-  const visibleAdditionalInfoBlocks = useMemo(() => {
-    if (!questionSet || !hasAdditionalInfo) return [];
-    return questionSet.stem
-      .slice(additionalInfoStartIndex)
-      .filter(
-        (block) =>
-          !block.revealAtQuestion ||
-          block.revealAtQuestion <= currentLocalQuestionNumber,
-      );
-  }, [questionSet, hasAdditionalInfo, additionalInfoStartIndex, currentLocalQuestionNumber]);
-
-  const visibleStemBlocks =
-    activeStemTab === "additional" ? visibleAdditionalInfoBlocks : visiblePassageBlocks;
+  // The stem is split into tabs: Passage, plus any Additional Information / custom tabs
+  // (see splitStemTabs for the authoring formats and unlock rules).
+  const stemTabs = useMemo(
+    () => (questionSet ? splitStemTabs(questionSet.stem, currentLocalQuestionNumber) : []),
+    [questionSet, currentLocalQuestionNumber],
+  );
 
   // Reset to the passage tab whenever a new question set comes into view.
   useEffect(() => {
-    setActiveStemTab("passage");
+    setActiveStemTab(PASSAGE_TAB_ID);
   }, [questionSet?.id]);
 
-  function handleSelectAdditionalInfoTab() {
-    if (!isAdditionalInfoUnlocked || !questionSet) return;
-    setActiveStemTab("additional");
-    setSeenAdditionalInfoSetIds((prev) => new Set(prev).add(questionSet.id));
+  function handleSelectStemTab(tabId: string) {
+    const tab = stemTabs.find((candidate) => candidate.id === tabId);
+    if (!tab || !tab.unlocked || !questionSet) return;
+    setActiveStemTab(tabId);
+    if (tabId !== PASSAGE_TAB_ID) {
+      setSeenStemTabKeys((prev) => new Set(prev).add(`${questionSet.id}:${tabId}`));
+    }
   }
 
   function toggleBookmark(questionId: string) {
@@ -765,119 +737,25 @@ export default function PracticeSession() {
                 </div>
               </div>
 
-              {/* Stem (collapsible) */}
-              {reviewSet && (
-                <div className="text-sm text-foreground/90 leading-relaxed">
-                  <div className={`${showFullStem ? "" : "max-h-72 overflow-hidden relative"}`}>
-                    <StemBlockRenderer blocks={reviewSet.stem} />
-                    {!showFullStem && (
-                      <div className="absolute bottom-0 left-0 right-0 h-12 bg-gradient-to-t from-background to-transparent pointer-events-none" />
-                    )}
-                  </div>
-                  <button
-                    onClick={() => setShowFullStem((prev) => !prev)}
-                    className="mt-1 text-sm text-primary hover:underline"
-                  >
-                    {showFullStem ? "Show less" : "Show more"}
-                  </button>
-                </div>
-              )}
-
-              {/* Question prompt and per-question content blocks */}
-              {reviewQuestion && (
-                <div className="rounded border border-border/50 bg-muted/30 px-4 py-3 text-sm text-foreground space-y-4">
-                  <div>
-                    <MathText text={reviewQuestion.prompt} />
-                  </div>
-                  {reviewQuestion.contentBlocks && reviewQuestion.contentBlocks.length > 0 && (
-                    <StemBlockRenderer blocks={reviewQuestion.contentBlocks} compact />
-                  )}
-                </div>
-              )}
-
-              {/* Options */}
-              {reviewQuestion && hasRichOptions(reviewQuestion) && (
-                <QuestionOptions
-                  mode="review"
+              {reviewSet && reviewQuestion && (
+                <ReviewQuestionView
+                  stem={reviewStemBlocks(reviewSet.stem, reviewEntry?.localNumber ?? 1)}
                   question={reviewQuestion}
-                  optionLabels={optionLabels}
                   selectedIndex={reviewSelected}
-                  correctIndex={reviewCorrect}
+                  optionLabels={optionLabels}
+                  showFullStem={showFullStem}
+                  onToggleFullStem={() => setShowFullStem((prev) => !prev)}
+                  showExplanation={showExplanation}
+                  footer={
+                    <ReviewFooter
+                      showExplanation={showExplanation}
+                      onToggleExplanation={() => setShowExplanation((prev) => !prev)}
+                      subject={categoryLabel}
+                      onReport={() => setReportDialogOpen(true)}
+                    />
+                  }
                 />
               )}
-              {reviewQuestion && !hasRichOptions(reviewQuestion) && (
-                <div className="space-y-1.5">
-                  {reviewQuestion.options.map((option, optionIndex) => {
-                    const isCorrectOpt = optionIndex === reviewCorrect;
-                    const isStudentWrong = optionIndex === reviewSelected && !isCorrectOpt;
-                    const isStudentCorrect = optionIndex === reviewSelected && isCorrectOpt;
-                    return (
-                      <div key={optionIndex} className="flex items-center gap-3 py-1">
-                        {/* Icon */}
-                        {isCorrectOpt ? (
-                          <CircleCheck className="w-5 h-5 text-green-500 flex-shrink-0" />
-                        ) : isStudentWrong ? (
-                          <CircleX className="w-5 h-5 text-red-600 flex-shrink-0" />
-                        ) : (
-                          <span className="w-5 h-5 rounded-full border-2 border-muted-foreground/40 flex-shrink-0" />
-                        )}
-                        <span className={`text-sm ${isStudentCorrect || isCorrectOpt ? "text-green-600 font-medium" : isStudentWrong ? "text-red-600" : "text-foreground"}`}>
-                          {optionLabels[optionIndex]}. <MathText text={option} />
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Worked solution */}
-              {showExplanation && reviewQuestion?.workedSolution && (
-                <div className="rounded-lg border border-border bg-card p-5 space-y-4">
-                  <h3 className="text-base font-semibold text-foreground">Worked solution</h3>
-                  <WorkedSolutionView solution={reviewQuestion.workedSolution} />
-                </div>
-              )}
-
-              {/* Explanation, subject and report */}
-              <div className="rounded-lg border border-border bg-card p-4 space-y-3">
-                {showExplanation && !reviewQuestion?.workedSolution && (
-                  reviewQuestion?.explanation ? (
-                    <p className="text-sm text-foreground/85 leading-relaxed">
-                      <MathText text={reviewQuestion.explanation} />
-                    </p>
-                  ) : (
-                    <p className="text-sm text-muted-foreground italic">No explanation available.</p>
-                  )
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-                    <button
-                      onClick={() => setShowExplanation((prev) => !prev)}
-                      className="border border-border rounded px-3 py-1.5 text-foreground hover:bg-muted transition-colors"
-                    >
-                      {showExplanation ? "Hide" : "Show"} answers &amp; explanations
-                    </button>
-                    <span className="text-muted-foreground">
-                      Subject: <span className="text-foreground font-medium">{categoryLabel}</span>
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button className="p-1 rounded hover:bg-muted transition-colors" aria-label="Helpful">
-                      <ThumbsUp className="w-4 h-4 text-muted-foreground" />
-                    </button>
-                    <button className="p-1 rounded hover:bg-muted transition-colors" aria-label="Not helpful">
-                      <ThumbsDown className="w-4 h-4 text-muted-foreground" />
-                    </button>
-                    <button
-                      onClick={() => setReportDialogOpen(true)}
-                      className="flex items-center gap-1 text-xs text-muted-foreground border border-border rounded px-2 py-1 hover:bg-muted transition-colors"
-                    >
-                      <Flag className="w-3.5 h-3.5" />
-                      Report problem
-                    </button>
-                  </div>
-                </div>
-              </div>
             </div>
           </div>
         </Watermark>
@@ -950,8 +828,8 @@ export default function PracticeSession() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(380px,44%)] gap-6 items-start">
-          <section className="bg-card border border-border/60 rounded-lg p-5 min-h-[70vh]">
+        <QuestionSetLayout>
+          <StemSection>
             <div className="relative mb-4">
               <button
                 onClick={() => setShowNavigator((prev) => !prev)}
@@ -1011,130 +889,52 @@ export default function PracticeSession() {
                 </div>
               )}
             </div>
-            {hasAdditionalInfo && (
-              <div className="flex items-center gap-1 mb-4 border-b border-border">
-                <button
-                  onClick={() => setActiveStemTab("passage")}
-                  className={`px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                    activeStemTab === "passage"
-                      ? "border-primary text-primary"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Passage
-                </button>
-                <button
-                  onClick={handleSelectAdditionalInfoTab}
-                  disabled={!isAdditionalInfoUnlocked}
-                  className={`relative flex items-center gap-1.5 px-3 py-2 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                    !isAdditionalInfoUnlocked
-                      ? "border-transparent text-muted-foreground/40 cursor-not-allowed"
-                      : activeStemTab === "additional"
-                      ? "border-primary text-primary"
-                      : "border-transparent text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {!isAdditionalInfoUnlocked && <Lock className="w-3 h-3" />}
-                  Additional Information
-                  {!isAdditionalInfoUnlocked ? (
-                    <span className="text-[10px] text-muted-foreground/70">
-                      (unlocks at Q{additionalInfoUnlockQuestion})
-                    </span>
-                  ) : (
-                    questionSet &&
-                    !seenAdditionalInfoSetIds.has(questionSet.id) && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                    )
-                  )}
-                </button>
-              </div>
+            {questionSet && (
+              <StemPanel
+                tabs={stemTabs}
+                activeTabId={activeStemTab}
+                isTabSeen={(tabId) => seenStemTabKeys.has(`${questionSet.id}:${tabId}`)}
+                onSelectTab={handleSelectStemTab}
+              />
             )}
-            <StemBlockRenderer blocks={visibleStemBlocks} />
-          </section>
+          </StemSection>
 
-          <aside className="bg-card border border-border/60 rounded-lg p-4 lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:overflow-y-auto self-start">
-            <div className="rounded-lg border border-border/50 bg-muted/40 px-3 py-3">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-base font-medium leading-6 text-foreground/95">
-                <MathText text={currentQuestion.prompt} />
-              </p>
-              <button
-                onClick={() =>
-                  toggleBookmark(answerKey(questionSet.id, currentQuestion.id))
-                }
-                className="flex-shrink-0 p-0.5 rounded hover:bg-muted/60 transition-colors"
-                aria-label={
-                  bookmarkedIds.has(answerKey(questionSet.id, currentQuestion.id))
-                    ? "Remove bookmark"
-                    : "Bookmark question"
-                }
-              >
-                <Bookmark
-                  className={`w-5 h-5 transition-colors ${
+          <QuestionAside>
+            <QuestionPromptCard
+              variant="answer"
+              prompt={currentQuestion.prompt}
+              contentBlocks={currentQuestion.contentBlocks}
+              action={
+                <button
+                  onClick={() =>
+                    toggleBookmark(answerKey(questionSet.id, currentQuestion.id))
+                  }
+                  className="flex-shrink-0 p-0.5 rounded hover:bg-muted/60 transition-colors"
+                  aria-label={
                     bookmarkedIds.has(answerKey(questionSet.id, currentQuestion.id))
-                      ? "fill-amber-500 text-amber-500"
-                      : "text-primary/70"
-                  }`}
-                />
-              </button>
-            </div>
-
-            {currentQuestion.contentBlocks &&
-              currentQuestion.contentBlocks.length > 0 && (
-                <div className="mt-4">
-                  <StemBlockRenderer
-                    blocks={currentQuestion.contentBlocks}
-                    compact
-                    emphasizeText
+                      ? "Remove bookmark"
+                      : "Bookmark question"
+                  }
+                >
+                  <Bookmark
+                    className={`w-5 h-5 transition-colors ${
+                      bookmarkedIds.has(answerKey(questionSet.id, currentQuestion.id))
+                        ? "fill-amber-500 text-amber-500"
+                        : "text-primary/70"
+                    }`}
                   />
-                </div>
-              )}
-            </div>
+                </button>
+              }
+            />
 
             <div className="mt-4">
-              {hasRichOptions(currentQuestion) ? (
-                <QuestionOptions
-                  mode="answer"
-                  question={currentQuestion}
-                  optionLabels={OPTION_LABELS}
-                  selectedIndex={selectedOptionIndex}
-                  onSelect={handleSelectOption}
-                />
-              ) : (
-              <div className="space-y-2">
-                {currentQuestion.options.map((option, optionIndex) => {
-                  const isSelected = selectedOptionIndex === optionIndex;
-
-                  return (
-                    <button
-                      key={`${currentQuestion.id}-option-${optionIndex}`}
-                      onClick={() => handleSelectOption(optionIndex)}
-                      className={`w-full text-left border rounded-lg px-3 py-2 transition-colors ${
-                        isSelected
-                          ? "border-primary bg-primary/10"
-                          : "border-border/60 hover:border-primary/40"
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span
-                          aria-hidden="true"
-                          className={`h-5 w-5 flex-shrink-0 aspect-square rounded-full border-2 flex items-center justify-center transition-colors ${
-                            isSelected
-                              ? "border-primary"
-                              : "border-muted-foreground/50"
-                          }`}
-                        >
-                          {isSelected && (
-                            <span className="h-2.5 w-2.5 rounded-full bg-primary" />
-                          )}
-                        </span>
-                        <span className="text-sm"><MathText text={option} /></span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-              )}
+              <QuestionOptions
+                mode="answer"
+                question={currentQuestion}
+                optionLabels={OPTION_LABELS}
+                selectedIndex={selectedOptionIndex}
+                onSelect={handleSelectOption}
+              />
 
               <div className="mt-5 flex justify-end">
                 <Button
@@ -1154,8 +954,8 @@ export default function PracticeSession() {
                 </Button>
               </div>
             </div>
-          </aside>
-        </div>
+          </QuestionAside>
+        </QuestionSetLayout>
       </Watermark>
     </DashboardLayout>
   );
